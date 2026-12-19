@@ -6,7 +6,6 @@
 #ifdef KERNEL_MODE
 
 #include <ntddk.h>
-#include <ntifs.h>
 #include <intrin.h>
 
 #define TAG      'pSVS'
@@ -62,10 +61,8 @@ typedef struct _PROTO_CMD {
 #define _KLDR_DATA_TABLE_ENTRY_DEFINED
 typedef struct _KLDR_DATA_TABLE_ENTRY {
     LIST_ENTRY InLoadOrderLinks;
-    PVOID ExceptionTable;
-    ULONG ExceptionTableSize;
-    PVOID GpValue;
-    PVOID NonPagedDebugInfo;
+    LIST_ENTRY InMemoryOrderLinks;
+    LIST_ENTRY InInitializationOrderLinks;
     PVOID DllBase;
     PVOID EntryPoint;
     ULONG SizeOfImage;
@@ -79,6 +76,8 @@ typedef struct _KLDR_DATA_TABLE_ENTRY {
     ULONG TimeDateStamp;
 } KLDR_DATA_TABLE_ENTRY, *PKLDR_DATA_TABLE_ENTRY;
 #endif
+
+extern PLIST_ENTRY PsLoadedModuleList;
 
 static CFG            g_Cfg;
 static PVOID          g_Base;
