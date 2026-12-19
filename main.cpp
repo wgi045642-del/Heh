@@ -4,7 +4,7 @@
 // ============================================================================
 
 #ifdef KERNEL_MODE
-
+#include <winioctl.h>
 #include <ntddk.h>
 #include <intrin.h>
 
