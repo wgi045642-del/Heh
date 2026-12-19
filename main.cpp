@@ -1,21 +1,11 @@
 // ============================================================================
-//  Venice HWID — ملف واحد: درايفر (kernel) + مُحمِّل (user) في TU واحدة.
-//  -DKERNEL_MODE -> spoofer_drv.sys  |  بدون التعريف -> venice.exe (الدرايفر مُضمَّن)
-//
-//  venice.exe              تثبيت (يشمل preflight)
-//  venice.exe --force      تثبيت رغم تحذيرات preflight
-//  venice.exe preflight    فحص البيئة فقط
-//  venice.exe status       حالة الدرايفر + البصمة الحالية
-//  venice.exe restore      إزالة درايفر الثغرة (reboot للرجوع)
+//  Venice HWID — ملف واحد: درايفر (kernel) + مُحمِّل (user).
+//  -DKERNEL_MODE -> spoofer_drv.sys  |  بدون التعريف -> venice.exe
 // ============================================================================
 
-// ===========================================================================
-//                            جزء النواة
-// ===========================================================================
 #ifdef KERNEL_MODE
 
 #include <ntddk.h>
-#include <ntstrsafe.h>
 
 #define TAG      'pSVS'
 #define CFG_KEY  L"\\Registry\\Machine\\SOFTWARE\\VeniceSpoof"
@@ -47,7 +37,6 @@ typedef struct _SDD {
     UCHAR RawDeviceProperties[1];
 } SDD, *PSDD;
 
-// ATA_PASS_THROUGH_EX — الحقول حتى AtaFlags تكفي، الحجم 48 بايت
 typedef struct _ATA_PT {
     USHORT Length, PathId, TargetId, Lun;
     UCHAR  ReservedAsUchar;
@@ -74,7 +63,8 @@ static PVOID          g_OrigIoctl;
 static UINT8          g_SaveQsi[24];  static UINT32 g_LenQsi;  static PVOID g_Qsi, g_TrampQsi;
 static UINT8          g_SaveQvif[24]; static UINT32 g_LenQvif; static PVOID g_Qvif, g_TrampQvif;
 
-// ---- فك أطوال التعليمات ----
+static SIZE_T WLen(const WCHAR* s) { SIZE_T n = 0; while (s[n]) n++; return n; }
+
 static UINT32 InsnLen(const UINT8* p)
 {
     UINT32 i = 0; BOOLEAN rex = FALSE;
@@ -153,7 +143,6 @@ static VOID PatchJump(PVOID tgt, UINT32 len, PVOID dst)
     WpOn(i, c);
 }
 
-// ---- SMBIOS ----
 static UINT8* NthStr(UINT8* s, UINT8* end, UINT8 idx)
 {
     while (s < end && *s) s++;
@@ -170,15 +159,8 @@ static VOID PutStr(UINT8* s, UINT8* end, const WCHAR* v)
 {
     if (!s || s >= end) return;
     UINT8* e = s; while (e < end && *e) e++;
-    SIZE_T avail = (SIZE_T)(e - s); if (!avail) return;
-    CHAR tmp[64] = {0};
-    ANSI_STRING a = {0}; UNICODE_STRING u;
-    a.Buffer = tmp; a.MaximumLength = sizeof(tmp);
-    RtlInitUnicodeString(&u, v);
-    RtlUnicodeStringToAnsiString(&a, &u, FALSE);
-    SIZE_T n = a.Length < avail ? a.Length : avail;
-    RtlCopyMemory(s, tmp, n);
-    for (SIZE_T k = n; k < avail; k++) s[k] = ' ';
+    SIZE_T n = (SIZE_T)(e - s); if (!n) return;
+    for (SIZE_T k = 0; k < n; k++) s[k] = v[k] ? (UINT8)v[k] : ' ';
 }
 
 static VOID PatchSmbios(PVOID raw, ULONG len)
@@ -223,11 +205,10 @@ static NTSTATUS HookQvif(HANDLE f, PIO_STATUS_BLOCK io, PVOID buf, ULONG len, UL
     return st;
 }
 
-// ---- سيريالات التخزين ----
 static VOID FillAscii(UCHAR* s, SIZE_T n)
 {
     for (SIZE_T k = 0; k < n; k++) s[k] = ' ';
-    SIZE_T c = wcslen(g_Cfg.DiskSerial);
+    SIZE_T c = WLen(g_Cfg.DiskSerial);
     if (c > n) c = n;
     for (SIZE_T k = 0; k < c; k++) s[k] = (UCHAR)g_Cfg.DiskSerial[k];
 }
@@ -261,13 +242,12 @@ static VOID PatchStorage(PIRP irp, PIO_STACK_LOCATION st)
         return;
     }
 
-    // ATA IDENTIFY DEVICE — السيريال في كلمة 10 (الإزاحة 20) داخل بلوك 512
     if (code == IOCTL_ATA_PT || code == IOCTL_ATA_PT_DIRECT) {
         PATA_PT a = (PATA_PT)sb;
         if (!a || a->Length < sizeof(ATA_PT)) return;
-        if (!(a->AtaFlags & 0x02)) return;                       // ATA_FLAGS_DATA_IN
+        if (!(a->AtaFlags & 0x02)) return;
         UCHAR cmd = a->CurrentTaskFile[6];
-        if (cmd != 0xEC && cmd != 0xA1) return;                  // IDENTIFY DEVICE / PACKET
+        if (cmd != 0xEC && cmd != 0xA1) return;
 
         UCHAR* data = NULL;
         if (code == IOCTL_ATA_PT_DIRECT) {
@@ -282,7 +262,6 @@ static VOID PatchStorage(PIRP irp, PIO_STACK_LOCATION st)
         return;
     }
 
-    // NVMe Identify Controller — السيريال في الإزاحة 4 (20 بايت)
     if (code == IOCTL_PROTO_CMD) {
         PPROTO_CMD c = (PPROTO_CMD)sb;
         if (!c || c->ProtocolType != PROTO_NVME) return;
@@ -392,9 +371,6 @@ NTSTATUS DriverEntry(PDRIVER_OBJECT drv, PUNICODE_STRING reg)
     return STATUS_SUCCESS;
 }
 
-// ===========================================================================
-//                            جزء المستخدم
-// ===========================================================================
 #else
 
 #define WIN32_LEAN_AND_MEAN
@@ -430,9 +406,6 @@ static ULONGLONG KAlloc(SIZE_T n) { REQ r{VULN_OP_ALLOC,0,0,n,0}; return Io(r) ?
 static bool KWrite(ULONGLONG d, const void* s, SIZE_T n) { REQ r{VULN_OP_COPY,d,(ULONGLONG)s,n,0}; return Io(r); }
 static bool KRead(ULONGLONG s, void* d, SIZE_T n) { REQ r{VULN_OP_COPY,(ULONGLONG)d,s,n,1}; return Io(r); }
 
-// ---------------------------------------------------------------------------
-//  preflight
-// ---------------------------------------------------------------------------
 static bool RegDword(HKEY root, const wchar_t* path, const wchar_t* name, DWORD& out)
 {
     HKEY h; DWORD sz = sizeof(DWORD), t = 0;
@@ -467,13 +440,11 @@ static const wchar_t* kAcDrivers[] = {
 static bool RunPreflight(bool verbose)
 {
     int err = 0, warn = 0;
-
     auto ok   = [&](const std::wstring& m){ if (verbose) std::wcout << L"  [ok]   " << m << L"\n"; };
     auto bad  = [&](const std::wstring& m){ err++;  std::wcout << L"  [FAIL] " << m << L"\n"; };
     auto soft = [&](const std::wstring& m){ warn++; std::wcout << L"  [warn] " << m << L"\n"; };
 
     std::wcout << L"[*] فحص البيئة\n";
-
     if (!IsElevated()) bad(L"ليست صلاحيات مسؤول مرفّعة");
     else ok(L"صلاحيات مسؤول");
 
@@ -489,17 +460,12 @@ static bool RunPreflight(bool verbose)
             L"EnableVirtualizationBasedSecurity", vbs) && vbs)
         soft(L"VBS مفعّل — قد يقيّد التحميل اليدوي");
 
-    DWORD tsa = 0;
-    if (RegDword(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Control\\CI",
-            L"TestSigning", tsa) && tsa) soft(L"TestSigning مفعّل (ليس مشكلة، للعلم)");
-
     if (GetFileAttributesW((ExeDir() + L"\\iqvw64e.sys").c_str()) == INVALID_FILE_ATTRIBUTES)
         bad(L"iqvw64e.sys غير موجود بجانب الـ exe");
     else ok(L"ملف درايفر الثغرة موجود");
 
     HANDLE d = CreateFileW(L"\\\\.\\VeniceSpoof", GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
-    if (d != INVALID_HANDLE_VALUE) { soft(L"الدرايفر محمّل مسبقاً — استخدم restore أولاً"); CloseHandle(d); }
-    if (g_Nal != INVALID_HANDLE_VALUE) soft(L"درايفر الثغرة يعمل مسبقاً");
+    if (d != INVALID_HANDLE_VALUE) { soft(L"الدرايفر محمّل مسبقاً"); CloseHandle(d); }
 
     LPVOID bases[512]; DWORD need = 0;
     if (EnumDeviceDrivers(bases, sizeof(bases), &need)) {
@@ -508,7 +474,7 @@ static bool RunPreflight(bool verbose)
             wchar_t nm[MAX_PATH] = {};
             if (!GetDeviceDriverBaseNameW(bases[i], nm, MAX_PATH)) continue;
             for (auto* ac : kAcDrivers)
-                if (_wcsicmp(nm, ac) == 0) soft(std::wstring(L"درايفر anticheat نشط: ") + nm);
+                if (_wcsicmp(nm, ac) == 0) soft(std::wstring(L"anticheat نشط: ") + nm);
         }
     }
 
@@ -516,9 +482,6 @@ static bool RunPreflight(bool verbose)
     return err == 0;
 }
 
-// ---------------------------------------------------------------------------
-//  تحميل الدرايفر
-// ---------------------------------------------------------------------------
 static ULONGLONG KernelBase()
 {
     DWORD need = 0;
@@ -668,9 +631,6 @@ static bool MapDriver()
     return true;
 }
 
-// ---------------------------------------------------------------------------
-//  بصمة جديدة
-// ---------------------------------------------------------------------------
 static std::wstring RandSerial(size_t n, std::mt19937_64& r)
 {
     std::wstring s;
@@ -736,12 +696,12 @@ int wmain(int argc, wchar_t** argv)
         SC_HANDLE s = OpenServiceW(scm, L"iqvw64e", SERVICE_STOP | DELETE);
         if (s) { SERVICE_STATUS st; ControlService(s, SERVICE_CONTROL_STOP, &st); DeleteService(s); CloseServiceHandle(s); }
         if (scm) CloseServiceHandle(scm);
-        std::wcout << L"[+] أُزيل درايفر الثغرة. أعد التشغيل لرجوع البصمة الأصلية.\n";
+        std::wcout << L"[+] أُزيل درايفر الثغرة. أعد التشغيل.\n";
         return 0;
     }
 
     if (!RunPreflight(true) && !force) {
-        std::wcout << L"\n[*] أعد المحاولة بعد إصلاح الأخطاء، أو استخدم --force\n";
+        std::wcout << L"\n[*] أصلح الأخطاء أو استخدم --force\n";
         return 2;
     }
 
@@ -755,7 +715,7 @@ int wmain(int argc, wchar_t** argv)
     DeviceIoControl(d, CTL_CODE(FILE_DEVICE_UNKNOWN, 0x800, METHOD_BUFFERED, FILE_ANY_ACCESS), nullptr, 0, nullptr, 0, &br, nullptr);
     CloseHandle(d);
 
-    std::wcout << L"\n[!] أعد التشغيل لتثبيت البصمة بالكامل.\n";
+    std::wcout << L"\n[!] أعد التشغيل.\n";
     return 0;
 }
 
