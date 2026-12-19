@@ -44,7 +44,7 @@ target_link_directories(spoofer_drv PRIVATE ${WDK_LIB})
 target_link_libraries(spoofer_drv PRIVATE ntoskrnl hal BufferOverflowK)
 set_target_properties(spoofer_drv PROPERTIES
     PREFIX "" SUFFIX ".sys" OUTPUT_NAME "spoofer_drv"
-    LINK_FLAGS "/SUBSYSTEM:NATIVE /DRIVER /ENTRY:DriverEntry /NODEFAULTLIB /IGNORE:4078")
+    LINK_FLAGS "/SUBSYSTEM:NATIVE /DRIVER /ENTRY:DriverEntry /NODEFAULTLIB /IGNORE:4078 /MANIFEST:NO")
 
 # --- EXE ---
 add_executable(venice main.cpp)
