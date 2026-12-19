@@ -1,0 +1,38 @@
+name: build
+on: [ push, workflow_dispatch ]
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: install WDK
+        run: choco install windowsdriverkit10 -y --no-progress
+        continue-on-error: true
+
+      - uses: ilammy/msvc-dev-cmd@v1
+        with: { arch: x64 }
+
+      - name: get iqvw64e
+        run: |
+          Invoke-WebRequest -Uri "https://raw.githubusercontent.com/hfiref0x/KDU/master/Drivers/iqvw64e.sys" -OutFile "iqvw64e.sys"
+        continue-on-error: true
+
+      - name: configure
+        run: cmake -S . -B build -A x64
+
+      - name: build
+        run: cmake --build build --config Release --parallel
+
+      - name: package
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          Copy-Item build\bin\Release\venice.exe out\
+          if (Test-Path iqvw64e.sys) { Copy-Item iqvw64e.sys out\ }
+          Compress-Archive -Path out\* -DestinationPath venice-hwid.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: venice-hwid
+          path: venice-hwid.zip
+          if-no-files-found: error
