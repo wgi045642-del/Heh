@@ -1,37 +1,37 @@
 // ============================================================================
-//  Venice HWID — ملف واحد: درايفر (kernel) + مُحمِّل (user).
-//  -DKERNEL_MODE -> spoofer_drv.sys  |  بدون التعريف -> venice.exe
+//  Venice HWID — Single-file: Kernel Driver + User Loader
+//  -DKERNEL_MODE -> spoofer_drv.sys  |  without define -> venice.exe
 // ============================================================================
 
 #ifdef KERNEL_MODE
 
-    #include <ntddk.h>
-    #include <intrin.h>
+#include <ntddk.h>
+#include <intrin.h>
 
-    #ifndef _KLDR_DATA_TABLE_ENTRY_DEFINED
-    #define _KLDR_DATA_TABLE_ENTRY_DEFINED
-    typedef struct _KLDR_DATA_TABLE_ENTRY {
-        LIST_ENTRY InLoadOrderLinks;
-        LIST_ENTRY InMemoryOrderLinks;
-        LIST_ENTRY InInitializationOrderLinks;
-        PVOID DllBase;
-        PVOID EntryPoint;
-        ULONG SizeOfImage;
-        UNICODE_STRING FullDllName;
-        UNICODE_STRING BaseDllName;
-        ULONG Flags;
-        USHORT LoadCount;
-        USHORT TlsIndex;
-        union {
-            LIST_ENTRY HashLinks;
-            PVOID SectionPointer;
-        };
-        ULONG CheckSum;
-        ULONG TimeDateStamp;
-    } KLDR_DATA_TABLE_ENTRY, *PKLDR_DATA_TABLE_ENTRY;
-    #endif
+#ifndef _KLDR_DATA_TABLE_ENTRY_DEFINED
+#define _KLDR_DATA_TABLE_ENTRY_DEFINED
+typedef struct _KLDR_DATA_TABLE_ENTRY {
+    LIST_ENTRY InLoadOrderLinks;
+    LIST_ENTRY InMemoryOrderLinks;
+    LIST_ENTRY InInitializationOrderLinks;
+    PVOID DllBase;
+    PVOID EntryPoint;
+    ULONG SizeOfImage;
+    UNICODE_STRING FullDllName;
+    UNICODE_STRING BaseDllName;
+    ULONG Flags;
+    USHORT LoadCount;
+    USHORT TlsIndex;
+    union {
+        LIST_ENTRY HashLinks;
+        PVOID SectionPointer;
+    };
+    ULONG CheckSum;
+    ULONG TimeDateStamp;
+} KLDR_DATA_TABLE_ENTRY, *PKLDR_DATA_TABLE_ENTRY;
+#endif
 
-    extern "C" NTSYSAPI LIST_ENTRY PsLoadedModuleList;
+extern "C" NTSYSAPI LIST_ENTRY PsLoadedModuleList;
 
 #define TAG      'pSVS'
 #define CFG_KEY  L"\\Registry\\Machine\\SOFTWARE\\VeniceSpoof"
@@ -409,6 +409,7 @@ NTSTATUS DriverEntry(PDRIVER_OBJECT drv, PUNICODE_STRING reg)
 #include <iostream>
 #include <random>
 #include <fstream>
+#include <cstdio>
 
 #pragma comment(lib, "ntdll.lib")
 #pragma comment(lib, "psapi.lib")
@@ -426,8 +427,29 @@ typedef struct _MODS {
 } MODS;
 
 static HANDLE g_Nal = INVALID_HANDLE_VALUE;
+static FILE*  g_log = nullptr;
 
-static void Die(const wchar_t* m) { std::wcout << L"[X] " << m << L"\n"; ExitProcess(1); }
+static void Out(const std::wstring& s)
+{
+    std::wcout << s << std::flush;
+    if (g_log) {
+        int len = WideCharToMultiByte(CP_UTF8, 0, s.c_str(), (int)s.size(), nullptr, 0, nullptr, nullptr);
+        if (len > 0) {
+            std::string a((size_t)len, 0);
+            WideCharToMultiByte(CP_UTF8, 0, s.c_str(), (int)s.size(), &a[0], len, nullptr, nullptr);
+            fwrite(a.data(), 1, a.size(), g_log);
+            fflush(g_log);
+        }
+    }
+}
+
+static void Die(const wchar_t* m)
+{
+    Out(L"[X] " + std::wstring(m) + L"\n");
+    if (g_log) fclose(g_log);
+    ExitProcess(1);
+}
+
 static bool Io(REQ& r) { DWORD b = 0; return DeviceIoControl(g_Nal, VULN_IOCTL, &r, sizeof(r), &r, sizeof(r), &b, nullptr) != 0; }
 static ULONGLONG KAlloc(SIZE_T n) { REQ r{VULN_OP_ALLOC,0,0,n,0}; return Io(r) ? r.dst : 0; }
 static bool KWrite(ULONGLONG d, const void* s, SIZE_T n) { REQ r{VULN_OP_COPY,d,(ULONGLONG)s,n,0}; return Io(r); }
@@ -467,32 +489,32 @@ static const wchar_t* kAcDrivers[] = {
 static bool RunPreflight(bool verbose)
 {
     int err = 0, warn = 0;
-    auto ok   = [&](const std::wstring& m){ if (verbose) std::wcout << L"  [ok]   " << m << L"\n"; };
-    auto bad  = [&](const std::wstring& m){ err++;  std::wcout << L"  [FAIL] " << m << L"\n"; };
-    auto soft = [&](const std::wstring& m){ warn++; std::wcout << L"  [warn] " << m << L"\n"; };
+    auto ok   = [&](const std::wstring& m){ if (verbose) Out(L"  [ok]   " + m + L"\n"); };
+    auto bad  = [&](const std::wstring& m){ err++;  Out(L"  [FAIL] " + m + L"\n"); };
+    auto soft = [&](const std::wstring& m){ warn++; Out(L"  [warn] " + m + L"\n"); };
 
-    std::wcout << L"[*] فحص البيئة\n";
-    if (!IsElevated()) bad(L"ليست صلاحيات مسؤول مرفّعة");
-    else ok(L"صلاحيات مسؤول");
+    Out(L"[*] Environment check\n");
+    if (!IsElevated()) bad(L"Not running as Administrator");
+    else ok(L"Administrator privileges");
 
     DWORD hvci = 0;
     if (RegDword(HKEY_LOCAL_MACHINE,
             L"SYSTEM\\CurrentControlSet\\Control\\DeviceGuard\\Scenarios\\HypervisorEnforcedCodeIntegrity",
             L"Enabled", hvci) && hvci)
-        bad(L"HVCI / Memory Integrity مفعّل — عطّله وأعد التشغيل");
-    else ok(L"HVCI معطّل");
+        bad(L"HVCI / Memory Integrity enabled - disable and reboot");
+    else ok(L"HVCI disabled");
 
     DWORD vbs = 0;
     if (RegDword(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Control\\DeviceGuard",
             L"EnableVirtualizationBasedSecurity", vbs) && vbs)
-        soft(L"VBS مفعّل — قد يقيّد التحميل اليدوي");
+        soft(L"VBS enabled - may restrict manual mapping");
 
     if (GetFileAttributesW((ExeDir() + L"\\iqvw64e.sys").c_str()) == INVALID_FILE_ATTRIBUTES)
-        bad(L"iqvw64e.sys غير موجود بجانب الـ exe");
-    else ok(L"ملف درايفر الثغرة موجود");
+        bad(L"iqvw64e.sys missing next to exe");
+    else ok(L"Vulnerability driver file found");
 
     HANDLE d = CreateFileW(L"\\\\.\\VeniceSpoof", GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
-    if (d != INVALID_HANDLE_VALUE) { soft(L"الدرايفر محمّل مسبقاً"); CloseHandle(d); }
+    if (d != INVALID_HANDLE_VALUE) { soft(L"Driver already loaded"); CloseHandle(d); }
 
     LPVOID bases[512]; DWORD need = 0;
     if (EnumDeviceDrivers(bases, sizeof(bases), &need)) {
@@ -501,11 +523,11 @@ static bool RunPreflight(bool verbose)
             wchar_t nm[MAX_PATH] = {};
             if (!GetDeviceDriverBaseNameW(bases[i], nm, MAX_PATH)) continue;
             for (auto* ac : kAcDrivers)
-                if (_wcsicmp(nm, ac) == 0) soft(std::wstring(L"anticheat نشط: ") + nm);
+                if (_wcsicmp(nm, ac) == 0) soft(std::wstring(L"anticheat active: ") + nm);
         }
     }
 
-    std::wcout << L"[*] النتيجة: " << err << L" خطأ، " << warn << L" تحذير\n";
+    Out(L"[*] Result: " + std::to_wstring(err) + L" errors, " + std::to_wstring(warn) + L" warnings\n");
     return err == 0;
 }
 
@@ -552,12 +574,12 @@ static void LoadVuln()
 {
     std::wstring path = ExeDir() + L"\\iqvw64e.sys";
     SC_HANDLE scm = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CREATE_SERVICE);
-    if (!scm) Die(L"OpenSCManager");
+    if (!scm) Die(L"OpenSCManager failed");
     SC_HANDLE svc = CreateServiceW(scm, L"iqvw64e", L"iqvw64e", SERVICE_START,
         SERVICE_KERNEL_DRIVER, SERVICE_DEMAND_START, SERVICE_ERROR_IGNORE,
         path.c_str(), nullptr, nullptr, nullptr, nullptr, nullptr);
     if (!svc) svc = OpenServiceW(scm, L"iqvw64e", SERVICE_START);
-    if (!svc) Die(L"تعذّر تسجيل درايفر الثغرة");
+    if (!svc) Die(L"Failed to register vulnerability driver");
     StartServiceW(svc, 0, nullptr);
     CloseServiceHandle(svc); CloseServiceHandle(scm);
 
@@ -566,7 +588,7 @@ static void LoadVuln()
         if (g_Nal != INVALID_HANDLE_VALUE) return;
         Sleep(250);
     }
-    Die(L"تعذّر فتح \\\\.\\Nal");
+    Die(L"Failed to open \\\\.\\Nal");
 }
 
 static bool MapDriver()
@@ -684,17 +706,19 @@ static void WriteCfg()
     RegSetValueExW(h, L"VolumeSerial", 0, REG_DWORD, (BYTE*)&vol, 4);
     RegCloseKey(h);
 
-    std::wcout << L"[+] بصمة مثبّتة:\n"
-               << L"    System : " << sys << L"\n"
-               << L"    Board  : " << brd << L"\n"
-               << L"    Disk   : " << dsk << L"\n"
-               << L"    Volume : 0x" << std::hex << vol << std::dec << L"\n";
+    Out(L"[+] Fingerprint installed:\n");
+    Out(L"    System : " + sys + L"\n");
+    Out(L"    Board  : " + brd + L"\n");
+    Out(L"    Disk   : " + dsk + L"\n");
+    wchar_t vbuf[32];
+    swprintf_s(vbuf, L"0x%08X", vol);
+    Out(L"    Volume : " + std::wstring(vbuf) + L"\n");
 }
 
 static void ShowStatus()
 {
     HANDLE d = CreateFileW(L"\\\\.\\VeniceSpoof", GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
-    std::wcout << (d == INVALID_HANDLE_VALUE ? L"[-] الدرايفر غير محمّل\n" : L"[+] الدرايفر يعمل\n");
+    Out(d == INVALID_HANDLE_VALUE ? L"[-] Driver not loaded\n" : L"[+] Driver is running\n");
     if (d != INVALID_HANDLE_VALUE) CloseHandle(d);
 
     HKEY h;
@@ -702,47 +726,57 @@ static void ShowStatus()
         for (auto* n : { L"SystemSerial", L"BoardSerial", L"DiskSerial" }) {
             wchar_t buf[64] = {}; DWORD sz = sizeof(buf);
             if (RegQueryValueExW(h, n, nullptr, nullptr, (BYTE*)buf, &sz) == ERROR_SUCCESS)
-                std::wcout << L"    " << n << L": " << buf << L"\n";
+                Out(L"    " + std::wstring(n) + L": " + buf + L"\n");
         }
         RegCloseKey(h);
-    } else std::wcout << L"    (لا توجد بصمة محفوظة)\n";
+    } else Out(L"    (no saved fingerprint)\n");
 }
 
 int wmain(int argc, wchar_t** argv)
 {
-    SetConsoleOutputCP(CP_UTF8);
+    g_log = nullptr;
+    _wfopen_s(&g_log, (ExeDir() + L"\\venice_log.txt").c_str(), L"w");
+
     std::wstring cmd = argc > 1 ? argv[1] : L"install";
     bool force = false;
     for (int i = 1; i < argc; i++) if (_wcsicmp(argv[i], L"--force") == 0) force = true;
 
-    if (cmd == L"status")    { ShowStatus(); return 0; }
-    if (cmd == L"preflight") return RunPreflight(true) ? 0 : 2;
+    Out(L"[*] Venice HWID loader started (cmd=" + cmd + L")\n");
+
+    if (cmd == L"status")    { ShowStatus(); if (g_log) fclose(g_log); return 0; }
+    if (cmd == L"preflight") { bool ok = RunPreflight(true); if (g_log) fclose(g_log); return ok ? 0 : 2; }
 
     if (cmd == L"restore") {
         SC_HANDLE scm = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT);
         SC_HANDLE s = OpenServiceW(scm, L"iqvw64e", SERVICE_STOP | DELETE);
         if (s) { SERVICE_STATUS st; ControlService(s, SERVICE_CONTROL_STOP, &st); DeleteService(s); CloseServiceHandle(s); }
         if (scm) CloseServiceHandle(scm);
-        std::wcout << L"[+] أُزيل درايفر الثغرة. أعد التشغيل.\n";
+        Out(L"[+] Removed vuln driver. Reboot required.\n");
+        if (g_log) fclose(g_log);
         return 0;
     }
 
     if (!RunPreflight(true) && !force) {
-        std::wcout << L"\n[*] أصلح الأخطاء أو استخدم --force\n";
+        Out(L"\n[*] Fix errors or use --force\n");
+        if (g_log) fclose(g_log);
         return 2;
     }
 
+    Out(L"[*] Loading vulnerable driver...\n");
     LoadVuln();
-    if (!MapDriver()) Die(L"فشل التحميل — تأكد من تعطيل HVCI");
+    Out(L"[*] Mapping spoofer_drv.sys...\n");
+    if (!MapDriver()) Die(L"Mapping failed - ensure HVCI is disabled");
+    Out(L"[*] Writing new fingerprint...\n");
     WriteCfg();
 
     HANDLE d = CreateFileW(L"\\\\.\\VeniceSpoof", GENERIC_READ|GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr);
-    if (d == INVALID_HANDLE_VALUE) Die(L"الدرايفر لم يستجب");
+    if (d == INVALID_HANDLE_VALUE) Die(L"Driver did not respond");
     DWORD br = 0;
     DeviceIoControl(d, CTL_CODE(FILE_DEVICE_UNKNOWN, 0x800, METHOD_BUFFERED, FILE_ANY_ACCESS), nullptr, 0, nullptr, 0, &br, nullptr);
     CloseHandle(d);
 
-    std::wcout << L"\n[!] أعد التشغيل.\n";
+    Out(L"\n[!] Reboot required.\n");
+    if (g_log) fclose(g_log);
     return 0;
 }
 
