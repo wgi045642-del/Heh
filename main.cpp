@@ -8,6 +8,31 @@
 #include <ntddk.h>
 #include <intrin.h>
 
+#ifndef _KLDR_DATA_TABLE_ENTRY_DEFINED
+#define _KLDR_DATA_TABLE_ENTRY_DEFINED
+typedef struct _KLDR_DATA_TABLE_ENTRY {
+    LIST_ENTRY InLoadOrderLinks;
+    LIST_ENTRY InMemoryOrderLinks;
+    LIST_ENTRY InInitializationOrderLinks;
+    PVOID DllBase;
+    PVOID EntryPoint;
+    ULONG SizeOfImage;
+    UNICODE_STRING FullDllName;
+    UNICODE_STRING BaseDllName;
+    ULONG Flags;
+    USHORT LoadCount;
+    USHORT TlsIndex;
+    union {
+        LIST_ENTRY HashLinks;
+        PVOID SectionPointer;
+    };
+    ULONG CheckSum;
+    ULONG TimeDateStamp;
+} KLDR_DATA_TABLE_ENTRY, *PKLDR_DATA_TABLE_ENTRY;
+#endif
+
+extern "C" NTSYSAPI LIST_ENTRY PsLoadedModuleList;
+
 #define TAG      'pSVS'
 #define CFG_KEY  L"\\Registry\\Machine\\SOFTWARE\\VeniceSpoof"
 #define DEV_NAME L"\\Device\\VeniceSpoof"
@@ -308,8 +333,7 @@ static VOID ReadCfg(VOID)
 
 static VOID HideSelf(VOID)
 {
-    PLIST_ENTRY head = &PsLoadedModuleList;
-    for (PLIST_ENTRY e = head->Flink; e != head; e = e->Flink) {
+    for (PLIST_ENTRY e = PsLoadedModuleList.Flink; e != &PsLoadedModuleList; e = e->Flink) {
         PKLDR_DATA_TABLE_ENTRY m = CONTAINING_RECORD(e, KLDR_DATA_TABLE_ENTRY, InLoadOrderLinks);
         if (m->DllBase == g_Base) {
             RemoveEntryList(&m->InLoadOrderLinks);
