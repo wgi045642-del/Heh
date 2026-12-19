@@ -6,6 +6,8 @@
 #ifdef KERNEL_MODE
 
 #include <ntddk.h>
+#include <ntifs.h>
+#include <intrin.h>
 
 #define TAG      'pSVS'
 #define CFG_KEY  L"\\Registry\\Machine\\SOFTWARE\\VeniceSpoof"
@@ -55,6 +57,28 @@ typedef struct _PROTO_CMD {
     ULONG CommandSpecific, Reserved0, FixedProtocolReturnData, Reserved1[3];
     ULONG Command[16];
 } PROTO_CMD, *PPROTO_CMD;
+
+#ifndef _KLDR_DATA_TABLE_ENTRY_DEFINED
+#define _KLDR_DATA_TABLE_ENTRY_DEFINED
+typedef struct _KLDR_DATA_TABLE_ENTRY {
+    LIST_ENTRY InLoadOrderLinks;
+    PVOID ExceptionTable;
+    ULONG ExceptionTableSize;
+    PVOID GpValue;
+    PVOID NonPagedDebugInfo;
+    PVOID DllBase;
+    PVOID EntryPoint;
+    ULONG SizeOfImage;
+    UNICODE_STRING FullDllName;
+    UNICODE_STRING BaseDllName;
+    ULONG Flags;
+    USHORT LoadCount;
+    USHORT TlsIndex;
+    union { LIST_ENTRY HashLinks; PVOID SectionPointer; };
+    ULONG CheckSum;
+    ULONG TimeDateStamp;
+} KLDR_DATA_TABLE_ENTRY, *PKLDR_DATA_TABLE_ENTRY;
+#endif
 
 static CFG            g_Cfg;
 static PVOID          g_Base;
@@ -123,7 +147,7 @@ static NTSTATUS BuildTramp(PVOID tgt, UINT8* save, UINT32* len, PVOID* out)
         if (!l || (need += l) > 24) return STATUS_UNSUCCESSFUL;
     }
     RtlCopyMemory(save, tgt, need); *len = need;
-    UINT8* t = ExAllocatePoolWithTag(NonPagedPool, need + 16, TAG);
+    UINT8* t = (UINT8*)ExAllocatePoolWithTag(NonPagedPool, need + 16, TAG);
     if (!t) return STATUS_INSUFFICIENT_RESOURCES;
     RtlCopyMemory(t, tgt, need);
     UINT8* p = t + need;
@@ -136,7 +160,7 @@ static NTSTATUS BuildTramp(PVOID tgt, UINT8* save, UINT32* len, PVOID* out)
 static VOID PatchJump(PVOID tgt, UINT32 len, PVOID dst)
 {
     KIRQL i = WpOff(); UINT64 c = __readcr0();
-    UINT8* p = tgt;
+    UINT8* p = (UINT8*)tgt;
     *p++ = 0xFF; *p++ = 0x25; *(UINT32*)p = 0; p += 4;
     *(UINT64*)p = (UINT64)dst;
     for (UINT32 k = 14; k < len; k++) ((UINT8*)tgt)[k] = 0x90;
@@ -560,7 +584,7 @@ static bool MapDriver()
             return false;
 
     ULONGLONG delta = img - nt->OptionalHeader.ImageBase;
-    auto& rd = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_RELOCS];
+    auto& rd = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_BASERELOC];
     if (rd.Size) {
         auto* blk = (PIMAGE_BASE_RELOCATION)(g_DriverBlob + rd.VirtualAddress);
         DWORD left = rd.Size;
