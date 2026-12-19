@@ -42,7 +42,9 @@ message(STATUS "WDK lib    : ${WDK_LIB}")
 
 # --- الدرايفر ---
 add_library(spoofer_drv SHARED main.cpp)
-target_compile_definitions(spoofer_drv PRIVATE KERNEL_MODE UNICODE _UNICODE)
+target_compile_definitions(spoofer_drv PRIVATE 
+    KERNEL_MODE UNICODE _UNICODE _AMD64_ AMD64
+)
 target_include_directories(spoofer_drv PRIVATE ${WDK_INC} ${WDK_INC}/crt)
 target_compile_options(spoofer_drv PRIVATE /kernel /utf-8)
 target_link_directories(spoofer_drv PRIVATE ${WDK_LIB})
