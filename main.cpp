@@ -4,6 +4,7 @@
 // ============================================================================
 
 #ifdef KERNEL_MODE
+
     #include <ntddk.h>
     #include <intrin.h>
 
@@ -31,12 +32,6 @@
     #endif
 
     extern "C" NTSYSAPI LIST_ENTRY PsLoadedModuleList;
-#else
-    #define WIN32_LEAN_AND_MEAN
-    #include <windows.h>
-    #include <winternl.h>
-    #include <psapi.h>
-#endif
 
 #define TAG      'pSVS'
 #define CFG_KEY  L"\\Registry\\Machine\\SOFTWARE\\VeniceSpoof"
@@ -52,8 +47,6 @@
 #define PROTO_NVME           3
 #define SYS_FIRMWARE_TABLE   76
 #define IOCTL_REAPPLY        CTL_CODE(FILE_DEVICE_UNKNOWN, 0x800, METHOD_BUFFERED, FILE_ANY_ACCESS)
-
-#ifdef KERNEL_MODE
 
 typedef struct _CFG {
     WCHAR SystemSerial[64], BoardSerial[64], DiskSerial[64];
@@ -405,6 +398,16 @@ NTSTATUS DriverEntry(PDRIVER_OBJECT drv, PUNICODE_STRING reg)
 }
 
 #else
+
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <winternl.h>
+#include <psapi.h>
+#include <string>
+#include <vector>
+#include <iostream>
+#include <random>
+#include <fstream>
 
 #pragma comment(lib, "ntdll.lib")
 #pragma comment(lib, "psapi.lib")
