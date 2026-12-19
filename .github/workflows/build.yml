@@ -1,8 +1,10 @@
 name: build
 on: [ push, workflow_dispatch ]
+
 jobs:
   build:
     runs-on: windows-latest
+
     steps:
       - uses: actions/checkout@v4
 
@@ -12,18 +14,20 @@ jobs:
       - name: install WDK
         shell: pwsh
         run: |
-          choco install nuget.commandline -y --no-progress | Out-Null
-          try {
-            nuget install Microsoft.Windows.SDK.CPP -OutputDirectory packages -NonInteractive | Out-Null
-            nuget install Microsoft.Windows.SDK.CPP.x64 -OutputDirectory packages -NonInteractive | Out-Null
-            nuget install Microsoft.Windows.WDK.x64 -OutputDirectory packages -NonInteractive | Out-Null
-          } catch { Write-Host "nuget: $_" }
-          $found = Get-ChildItem -Recurse -Filter ntddk.h -Path packages -ErrorAction SilentlyContinue
+          # المحاولة الأولى: WDK الرسمي عبر choco
+          Write-Host "== محاولة تثبيت windows-driver-kit =="
+          choco install windows-driver-kit -y --no-progress
+
+          # التحقق
+          $found = Get-ChildItem -Recurse -Filter ntddk.h -Path "C:\Program Files (x86)\Windows Kits\10\Include" -ErrorAction SilentlyContinue | Select-Object -First 1
           if (-not $found) {
-            Write-Host "nuget فشل — تجربة choco"
-            choco install windowsdriverkit10 -y --no-progress
+              Write-Host "choco لم ينجح — تجربة NuGet"
+              choco install nuget.commandline -y --no-progress | Out-Null
+              nuget install Microsoft.Windows.WDK.x64 -OutputDirectory packages -NonInteractive
           }
-          Get-ChildItem -Recurse -Filter ntddk.h -Path "C:\Program Files (x86)\Windows Kits\10\Include" -ErrorAction SilentlyContinue |
+
+          Write-Host "== التحقق النهائي =="
+          Get-ChildItem -Recurse -Filter ntddk.h -Path "C:\Program Files (x86)\Windows Kits\10\Include","packages" -ErrorAction SilentlyContinue |
             Select-Object -First 3 FullName
 
       - name: get iqvw64e
