@@ -4,8 +4,10 @@
 // ============================================================================
 
 #ifdef KERNEL_MODE
-#include <winioctl.h>
-#include <ntddk.h>
+    #include <ntddk.h>
+#else
+    #include <winioctl.h>
+#endif
 #include <intrin.h>
 
 #ifndef _KLDR_DATA_TABLE_ENTRY_DEFINED
