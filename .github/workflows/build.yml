@@ -6,17 +6,43 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: install WDK
-        run: choco install windowsdriverkit10 -y --no-progress
-        continue-on-error: true
-
       - uses: ilammy/msvc-dev-cmd@v1
         with: { arch: x64 }
 
-      - name: get iqvw64e
+      - name: install WDK
+        shell: pwsh
         run: |
-          Invoke-WebRequest -Uri "https://raw.githubusercontent.com/hfiref0x/KDU/master/Drivers/iqvw64e.sys" -OutFile "iqvw64e.sys"
-        continue-on-error: true
+          choco install nuget.commandline -y --no-progress | Out-Null
+          try {
+            nuget install Microsoft.Windows.SDK.CPP -OutputDirectory packages -NonInteractive | Out-Null
+            nuget install Microsoft.Windows.SDK.CPP.x64 -OutputDirectory packages -NonInteractive | Out-Null
+            nuget install Microsoft.Windows.WDK.x64 -OutputDirectory packages -NonInteractive | Out-Null
+          } catch { Write-Host "nuget: $_" }
+          $found = Get-ChildItem -Recurse -Filter ntddk.h -Path packages -ErrorAction SilentlyContinue
+          if (-not $found) {
+            Write-Host "nuget فشل — تجربة choco"
+            choco install windowsdriverkit10 -y --no-progress
+          }
+          Get-ChildItem -Recurse -Filter ntddk.h -Path "C:\Program Files (x86)\Windows Kits\10\Include" -ErrorAction SilentlyContinue |
+            Select-Object -First 3 FullName
+
+      - name: get iqvw64e
+        shell: pwsh
+        run: |
+          if (Test-Path "iqvw64e.sys") { Write-Host "موجود في المستودع"; exit 0 }
+          $urls = @(
+            "https://github.com/hfiref0x/KDU/raw/master/Drivers/iqvw64e.sys",
+            "https://raw.githubusercontent.com/hfiref0x/KDU/master/Drivers/iqvw64e.sys",
+            "https://github.com/hfiref0x/KDU/raw/main/Drivers/iqvw64e.sys"
+          )
+          foreach ($u in $urls) {
+            try {
+              Invoke-WebRequest -Uri $u -OutFile "iqvw64e.sys" -ErrorAction Stop
+              Write-Host "تم من $u"
+              exit 0
+            } catch { Write-Host "فشل: $u" }
+          }
+          Write-Host "::warning::iqvw64e.sys غير متوفر — ارفعه للمستودع"
 
       - name: configure
         run: cmake -S . -B build -A x64
@@ -25,6 +51,7 @@ jobs:
         run: cmake --build build --config Release --parallel
 
       - name: package
+        shell: pwsh
         run: |
           New-Item -ItemType Directory -Force out | Out-Null
           Copy-Item build\bin\Release\venice.exe out\
